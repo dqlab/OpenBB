@@ -2,12 +2,12 @@
 
 import json
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 from fastapi.testclient import TestClient
 from openbb_core.app.model.abstract.error import OpenBBError
-from requests import RequestException, Response
+from requests import Request, RequestException, Response
 
 from openbb_dq_quant_data import native as client
 from openbb_dq_quant_data import router
@@ -51,11 +51,16 @@ def test_native_command_preserves_exact_data_metadata_credentials_and_one_post(m
         "https://dq.example/v2/query",
         method="POST",
         json=data,
-        headers={"X-API-Key": "test-key"},
+        auth=ANY,
         timeout=10,
         allow_redirects=False,
+        stream=True,
         verify="/test/ca.crt",
     )
+    prepared = Request("POST", "https://dq.example", headers={"Authorization": "global"}).prepare()
+    request.call_args.kwargs["auth"](prepared)
+    assert prepared.headers["X-API-Key"] == "test-key"
+    assert "Authorization" not in prepared.headers
 
 
 def test_generated_sdk_keeps_native_request_dictionary(monkeypatch):

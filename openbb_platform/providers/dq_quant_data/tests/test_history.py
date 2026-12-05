@@ -180,7 +180,8 @@ def test_terminal_cursor_page_may_be_empty_but_cannot_repeat_cursor(configured):
         history.read_history({}, RELEASE, "pages", {**BODY, "cursor": "previous"})
 
 
-def test_adapter_each_page_key_only_stdin_and_no_forwarding(monkeypatch):
+@pytest.mark.parametrize("bearer", [False, True])
+def test_adapter_each_page_key_only_stdin_and_no_forwarding(monkeypatch, bearer):
     run = Mock(
         return_value=SimpleNamespace(
             returncode=0,
@@ -191,7 +192,9 @@ def test_adapter_each_page_key_only_stdin_and_no_forwarding(monkeypatch):
         )
     )
     monkeypatch.setattr(history_transport.subprocess, "run", run)
-    adapter = HistorySSHAdapter(HistoryConnection(**CONFIG), "synthetic-key-only-stdin")
+    adapter = HistorySSHAdapter(
+        HistoryConnection(**CONFIG), "synthetic-key-only-stdin", bearer=bearer
+    )
     for cursor in [None, "cursor"]:
         request = Request(
             "POST",
@@ -206,6 +209,7 @@ def test_adapter_each_page_key_only_stdin_and_no_forwarding(monkeypatch):
         assert not {"-L", "-R", "-D"}.intersection(argv)
         assert "ClearAllForwardings=yes" in argv and "StrictHostKeyChecking=yes" in argv
         assert json.loads(kwargs["input"])["key"] == "synthetic-key-only-stdin"
+        assert json.loads(kwargs["input"])["bearer"] is bearer
         assert kwargs["timeout"] == 30
 
 

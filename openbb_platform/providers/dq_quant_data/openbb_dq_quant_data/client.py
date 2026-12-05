@@ -11,6 +11,8 @@ from openbb_core.provider.utils.helpers import make_request
 def _credential(credentials: dict | None, *names: str) -> str | None:
     values = credentials or {}
     value = next((values[name] for name in names if values.get(name)), None)
+    if value is None:
+        return None
     return value.get_secret_value() if hasattr(value, "get_secret_value") else value
 
 
@@ -23,23 +25,26 @@ def clean_params(params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _base_url(value: str) -> str:
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or any((parsed.query, parsed.fragment))
+    ):
+        raise OpenBBError("DQ API URL must be an HTTP(S) base URL without credentials.")
+    return value.rstrip("/")
+
+
 class DQAPIClient:
     """Read canonical API envelopes; reject incomplete bounded results."""
 
     def __init__(self, credentials: dict | None) -> None:
-        self.base_url = (
-            _credential(credentials, "dq_quant_data_api_url", "api_url") or "http://127.0.0.1:8000"
-        ).rstrip("/")
-        parsed = urlsplit(self.base_url)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.hostname
-            or parsed.username
-            or parsed.password
-            or parsed.query
-            or parsed.fragment
-        ):
-            raise OpenBBError("DQ API URL must be an HTTP(S) base URL without credentials.")
+        self.base_url = _base_url(
+            _credential(credentials, "dq_quant_data_api_url", "api_url")
+            or "http://127.0.0.1:8000"
+        )
         api_key = _credential(credentials, "dq_quant_data_api_key", "api_key")
         self.headers = {"X-API-Key": api_key} if api_key else {}
         ca_file = _credential(credentials, "dq_quant_data_api_ca_file", "api_ca_file")
@@ -59,7 +64,9 @@ class DQAPIClient:
                 **self.request_options,
             )
             if response.status_code != 200:
-                raise OpenBBError(f"DQ API request failed (HTTP {response.status_code}).")
+                raise OpenBBError(
+                    f"DQ API request failed (HTTP {response.status_code})."
+                )
             payload = response.json()
             if not isinstance(payload, dict) or "data" not in payload:
                 raise OpenBBError("DQ API returned an invalid data envelope.")
@@ -76,7 +83,9 @@ class DQAPIClient:
             pages.append(meta)
             snapshot = meta.get("snapshot_id")
             if len(pages) > 1 and snapshot != pages[0].get("snapshot_id"):
-                raise OpenBBError("DQ snapshot changed during pagination; retry the query.")
+                raise OpenBBError(
+                    "DQ snapshot changed during pagination; retry the query."
+                )
             cursor = meta.get("next_cursor")
             if not cursor:
                 return {"data": rows, "meta": {"pages": pages}}
@@ -122,7 +131,9 @@ class DQAPIClient:
             **self.request_options,
         )
         if response.status_code != 200:
-            raise OpenBBError(f"DQ market API request failed (HTTP {response.status_code}).")
+            raise OpenBBError(
+                f"DQ market API request failed (HTTP {response.status_code})."
+            )
         try:
             payload = response.json()
         except ValueError:
@@ -141,7 +152,10 @@ class DQAPIClient:
         if method == "chain":
             if meta.get("next_cursor") or meta.get("rows") != len(rows):
                 raise OpenBBError("DQ market API returned a partial chain.")
-            if not values.get("allow_incomplete") and meta.get("response_complete") is not True:
+            if (
+                not values.get("allow_incomplete")
+                and meta.get("response_complete") is not True
+            ):
                 raise OpenBBError("DQ market API returned an incomplete capture.")
             if (
                 not values.get("expiration")
@@ -150,11 +164,19 @@ class DQAPIClient:
             ):
                 raise OpenBBError("DQ market API capture membership is incomplete.")
         if method in {"daily-bars", "futures-curve"}:
-            if meta.get("rows") != len(rows) or meta.get("response_complete") is not True:
+            if (
+                meta.get("rows") != len(rows)
+                or meta.get("response_complete") is not True
+            ):
                 raise OpenBBError("DQ market API returned a partial data product.")
             if method == "futures-curve":
                 if len(rows) > values.get("max_contracts", 1000):
                     raise OpenBBError("DQ market API exceeded the contract bound.")
-                if not values.get("allow_incomplete") and meta.get("complete") is not True:
-                    raise OpenBBError("DQ market API returned an incomplete futures curve.")
+                if (
+                    not values.get("allow_incomplete")
+                    and meta.get("complete") is not True
+                ):
+                    raise OpenBBError(
+                        "DQ market API returned an incomplete futures curve."
+                    )
         return payload

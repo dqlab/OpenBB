@@ -316,6 +316,12 @@ prefix = "/ibkr"
 
 [router_tests.dq_data]
 commands = [
+    "datasets",
+    "capabilities",
+    "status",
+    "chains/pages",
+    "chains/source_pages",
+    "chains/evidence_pages",
     "history/describe",
     "history/scopes",
     "history/coverage",

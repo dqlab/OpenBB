@@ -40,8 +40,9 @@ try:
  assert re.fullmatch(r'/v2/history/[0-9a-f]{64}(/(scopes|coverage|pages))?',v['path'])
  assert v['method']==('GET' if v['body'] is None else 'POST')
  body=None if v['body'] is None else json.dumps(v['body'],allow_nan=False).encode()
+ auth={'Authorization':'Bearer '+v['key']} if v['bearer'] else {'X-API-Key':v['key']}
  req=urllib.request.Request('http://127.0.0.1:8000'+v['path'],data=body,
-     headers={'X-API-Key':v['key'],'Content-Type':'application/json'},method=v['method'])
+     headers={**auth,'Content-Type':'application/json'},method=v['method'])
  class NoRedirect(urllib.request.HTTPRedirectHandler):
   def redirect_request(self,*args,**kwargs): return None
  opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
@@ -61,10 +62,13 @@ except Exception:
 class HistorySSHAdapter(BaseAdapter):
     """Bridge only the pinned history paths; the key travels exclusively on stdin."""
 
-    def __init__(self, config: HistoryConnection, key: str) -> None:
+    def __init__(
+        self, config: HistoryConnection, key: str, *, bearer: bool = False
+    ) -> None:
         super().__init__()
         self.config = config
         self._key = key
+        self._bearer = bearer
 
     # Adapter options cannot loosen the fixed timeout or enable another transport.
     # pylint: disable=unused-argument,too-many-boolean-expressions
@@ -122,6 +126,7 @@ class HistorySSHAdapter(BaseAdapter):
             payload = json.dumps(
                 {
                     "key": self._key,
+                    "bearer": self._bearer,
                     "method": request.method,
                     "path": url.path,
                     "body": json.loads(request.body) if request.body else None,

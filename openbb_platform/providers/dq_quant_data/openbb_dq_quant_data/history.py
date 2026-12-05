@@ -14,7 +14,7 @@ from requests import Session
 
 from openbb_dq_quant_data.client import _credential
 from openbb_dq_quant_data.history_transport import HistoryConnection, HistorySSHAdapter
-from openbb_dq_quant_data.native import NativeQueryError
+from openbb_dq_quant_data.native import NativeQueryError, bearer_token
 
 
 class ScopeRequest(BaseModel):
@@ -128,11 +128,12 @@ def read_history(
         ) from None
     if action not in {"describe", "scopes", "coverage", "pages"}:
         raise OpenBBError("Unsupported history action.")
-    key = _credential(credentials, "dq_quant_data_api_key", "api_key") or ""
+    token = bearer_token(credentials)
+    key = token or _credential(credentials, "dq_quant_data_api_key", "api_key") or ""
     path = f"/v2/history/{release_id}" + ("" if action == "describe" else f"/{action}")
     with Session() as session:
         session.trust_env = False
-        adapter = HistorySSHAdapter(config, key)
+        adapter = HistorySSHAdapter(config, key, bearer=bool(token))
         # Mount both schemes so no HTTP request can accidentally escape the bridge.
         session.mount("http://", adapter)
         session.mount("https://", adapter)

@@ -32,10 +32,12 @@ from openbb_core.provider.standard_models.fred_series import (
 )
 
 from openbb_dq_quant_data.client import DQAPIClient
-from openbb_dq_quant_data.daily_bars import (
+
+# Public re-exports used by the provider registration and existing callers.
+from openbb_dq_quant_data.daily_bars import (  # pylint: disable=unused-import,useless-import-alias
     DQEquityHistoricalFetcher as DQEquityHistoricalFetcher,
 )
-from openbb_dq_quant_data.daily_bars import (
+from openbb_dq_quant_data.daily_bars import (  # pylint: disable=unused-import,useless-import-alias
     DQEtfHistoricalFetcher as DQEtfHistoricalFetcher,
 )
 
@@ -99,6 +101,8 @@ class DQEquitySearchData(EquitySearchData):
 class DQEquitySearchFetcher(Fetcher[EquitySearchQueryParams, list[DQEquitySearchData]]):
     """Search the canonical instrument master."""
 
+    require_credentials = False
+
     @staticmethod
     def transform_query(params: dict[str, Any]) -> EquitySearchQueryParams:
         return EquitySearchQueryParams(**params)
@@ -143,6 +147,8 @@ class DQEquitySearchFetcher(Fetcher[EquitySearchQueryParams, list[DQEquitySearch
 class DQEquityInfoFetcher(Fetcher[EquityInfoQueryParams, list[EquityInfoData]]):
     """Fetch canonical company reference data."""
 
+    require_credentials = False
+
     @staticmethod
     def transform_query(params: dict[str, Any]) -> EquityInfoQueryParams:
         return EquityInfoQueryParams(**params)
@@ -154,7 +160,9 @@ class DQEquityInfoFetcher(Fetcher[EquityInfoQueryParams, list[EquityInfoData]]):
         **kwargs: Any,
     ) -> list[dict[str, Any]]:
         del kwargs
-        return _records("/api/v1/reference/instruments", {"query": query.symbol}, credentials)
+        return _records(
+            "/api/v1/reference/instruments", {"query": query.symbol}, credentials
+        )
 
     @staticmethod
     def transform_data(
@@ -182,8 +190,12 @@ class DQEquityInfoFetcher(Fetcher[EquityInfoQueryParams, list[EquityInfoData]]):
         ]
 
 
-class DQCalendarDividendFetcher(Fetcher[CalendarDividendQueryParams, list[CalendarDividendData]]):
+class DQCalendarDividendFetcher(
+    Fetcher[CalendarDividendQueryParams, list[CalendarDividendData]]
+):
     """Fetch canonical cash-dividend events."""
+
+    require_credentials = False
 
     @staticmethod
     def transform_query(params: dict[str, Any]) -> CalendarDividendQueryParams:
@@ -198,7 +210,11 @@ class DQCalendarDividendFetcher(Fetcher[CalendarDividendQueryParams, list[Calend
         del kwargs
         return _records(
             "/api/v1/corporate-actions",
-            {"start_date": query.start_date, "end_date": query.end_date, "limit": 10000},
+            {
+                "start_date": query.start_date,
+                "end_date": query.end_date,
+                "limit": 10000,
+            },
             credentials,
         )
 
@@ -212,7 +228,9 @@ class DQCalendarDividendFetcher(Fetcher[CalendarDividendQueryParams, list[Calend
         return [
             CalendarDividendData(
                 **_provenance(row),
-                ex_dividend_date=_date_value(row, "ex_date", "effective_date", "timestamp"),
+                ex_dividend_date=_date_value(
+                    row, "ex_date", "effective_date", "timestamp"
+                ),
                 symbol=row.get("canonical_symbol") or row.get("symbol"),
                 amount=_first(row, "value", "dividend"),
                 record_date=_date_value(row, "record_date"),
@@ -226,8 +244,12 @@ class DQCalendarDividendFetcher(Fetcher[CalendarDividendQueryParams, list[Calend
         ]
 
 
-class DQCalendarSplitsFetcher(Fetcher[CalendarSplitsQueryParams, list[CalendarSplitsData]]):
+class DQCalendarSplitsFetcher(
+    Fetcher[CalendarSplitsQueryParams, list[CalendarSplitsData]]
+):
     """Fetch canonical split events."""
+
+    require_credentials = False
 
     @staticmethod
     def transform_query(params: dict[str, Any]) -> CalendarSplitsQueryParams:
@@ -242,7 +264,11 @@ class DQCalendarSplitsFetcher(Fetcher[CalendarSplitsQueryParams, list[CalendarSp
         del kwargs
         return _records(
             "/api/v1/corporate-actions",
-            {"start_date": query.start_date, "end_date": query.end_date, "limit": 10000},
+            {
+                "start_date": query.start_date,
+                "end_date": query.end_date,
+                "limit": 10000,
+            },
             credentials,
         )
 
@@ -281,8 +307,12 @@ class DQCompanyFilingsData(CompanyFilingsData):
     accession: str | None = None
 
 
-class DQCompanyFilingsFetcher(Fetcher[CompanyFilingsQueryParams, list[DQCompanyFilingsData]]):
+class DQCompanyFilingsFetcher(
+    Fetcher[CompanyFilingsQueryParams, list[DQCompanyFilingsData]]
+):
     """Fetch canonical filings."""
+
+    require_credentials = False
 
     @staticmethod
     def transform_query(params: dict[str, Any]) -> CompanyFilingsQueryParams:
@@ -326,6 +356,8 @@ class DQCompanyFilingsFetcher(Fetcher[CompanyFilingsQueryParams, list[DQCompanyF
 class DQFredSeriesFetcher(Fetcher[SeriesQueryParams, list[SeriesData]]):
     """Fetch point-in-time macro observations."""
 
+    require_credentials = False
+
     @staticmethod
     def transform_query(params: dict[str, Any]) -> SeriesQueryParams:
         return SeriesQueryParams(**params)
@@ -362,6 +394,8 @@ class DQFredSeriesFetcher(Fetcher[SeriesQueryParams, list[SeriesData]]):
             if observation_date is None or not series_id:
                 continue
             output.append(
-                SeriesData.model_validate({"date": observation_date, series_id: row.get("value")})
+                SeriesData.model_validate(
+                    {"date": observation_date, series_id: row.get("value")}
+                )
             )
         return output

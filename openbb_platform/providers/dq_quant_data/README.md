@@ -17,7 +17,10 @@ classes; database governance operations need dedicated commands.
 | `obb.derivatives.options.chains(provider="dq_quant_data", ...)` | Standard options-chain result with provenance | Market-store REST API |
 | `obb.derivatives.futures.curve(provider="dq_quant_data", ...)` | Server-built futures prices and contract/quality metadata | Futures-curve REST API |
 | `obb.dq_market.*` | Captures, publication/as-of queries, bounded histories, baskets, instruments and status | Market-store REST API |
-| `obb.dq_data.*` | Fundamental facts, quality and lineage | Canonical REST API |
+| `obb.dq_data.fundamental_facts`, `quality`, `lineage` | Fundamental facts, quality and lineage | Canonical REST API |
+| `obb.dq_data.datasets`, `capabilities`, `status` | Query-visible datasets, policy and batch status | Native v2 API |
+| `obb.dq_data.chains.*` | Fixed capture rows and archive version evidence | Native v2 chain API |
+| `obb.dq_data.history.*` | Discrete frozen releases | Fixed-history service |
 | `obb.dq_data.native_query(request=...)` | Bounded native records with exact decimal/nanosecond strings and source quality | Native `/v2/query` API |
 
 A provider-only conversion would obscure the governance operations; a router-only
@@ -47,10 +50,43 @@ optional import is delayed until a local command is called.
 Do not install the older copy from `dq-quant-invest-data/integrations` over this
 package. The distribution name and Python import paths remain compatible.
 
-## Native v2 queries
+## Native v2 discovery and queries
 
-After setting the same DQ URL/key credentials, call the native endpoint through
-the installed Python command:
+Version 0.1.11 adds a separate native service URL and Bearer-token support.
+Set the URL to the reachable v2 listener or gateway supplied by your platform
+operator. OpenBB appends the route, including `/v2`. A loopback address refers
+to the machine running OpenBB.
+
+```python
+import os
+from openbb import obb
+
+obb.user.credentials.dq_quant_data_v2_url = os.environ["DQ_V2_URL"]
+obb.user.credentials.dq_quant_data_api_token = os.environ["DQ_API_TOKEN"]
+
+catalog = obb.dq_data.datasets().results
+if catalog:
+    dataset_id = catalog[0]["dataset_id"]
+    policy = obb.dq_data.capabilities(dataset_id=dataset_id).results
+    status = obb.dq_data.status(dataset_id=dataset_id).results
+```
+
+`datasets()` returns up to 100 query-visible datasets. A valid history-only
+grant can return an empty list. Capabilities reports the dataset's tier and
+quality policy. Status includes batch states and the server's interpretation
+of its observation clocks and authority. Use discovery to check which migrated
+datasets your grant can query. Archival reconciliation alone establishes no
+query coverage.
+
+With `dq_quant_data_api_token` set, native requests send
+`Authorization: Bearer <token>`. Otherwise they use the configured
+`dq_quant_data_api_key` as `X-API-Key`. If the v2 URL is omitted, native
+queries use the existing `dq_quant_data_api_url`. Configure a private CA
+through `dq_quant_data_api_ca_file` when needed. Standard OpenBB bars, curves
+and chains use the v1 service URL and API key. Frozen-history commands use the
+separate connection and release pins described below.
+
+A native query takes an instrument ID and an explicit time window, for example
 
 ```python
 result = obb.dq_data.native_query(
@@ -87,6 +123,53 @@ raises `OpenBBError` containing the native HTTP error status. Direct
 `openbb_dq_quant_data.native`. Transport failures use a gateway status of 502
 with `upstream_status=None`.
 Upstream error bodies, private paths and credentials are not returned.
+
+## Fixed SPX option-chain pages
+
+`obb.dq_data.chains` reads one page per call using the native service URL.
+Each request needs a registry-specific reader grant for the requested fields.
+Supply the fixed registry, capture and observation IDs from the platform.
+IDs and continuation values are lowercase 64-character hex strings.
+
+| OpenBB command | Platform route | Selection |
+| --- | --- | --- |
+| `chains.pages` | `POST /v2/chains/pages` | Verified registry, using proven archive-version order |
+| `chains.source_pages` | `POST /v2/chains/source-pages` | Stored original rows and their version evidence |
+| `chains.evidence_pages` | `POST /v2/chains/evidence-pages` | Original variants and aligned file and row proofs for one observation |
+
+```python
+request = {
+    "registry_id": registry_id,
+    "capture_id": capture_id,
+    "fields": ["observation_uid", "bid", "ask", "central_verified_at"],
+    "limit": 128,
+}
+page = obb.dq_data.chains.source_pages(request=request).results
+if page["after_uid"] is not None:
+    next_page = obb.dq_data.chains.source_pages(
+        request={**request, "after_uid": page["after_uid"]}
+    ).results
+
+if page["data"]:
+    evidence = obb.dq_data.chains.evidence_pages(request={
+        "registry_id": registry_id,
+        "observation_uid": page["data"][0]["observation_uid"],
+        "fields": request["fields"],
+    }).results
+```
+
+The complete native envelope is in `.results`, including exact decimal strings,
+nulls, original clocks and evidence. Capture pages allow 1–512 rows (default
+256) and evidence pages allow 1–16 variants (default 8). Keep the same command,
+scope and fields for subsequent pages. A null `after_uid` or `after_sha` ends
+the selection. Each page is independently authorized.
+
+A fully copied SPX registry can serve source and evidence pages when explicitly
+enabled by the operator. Interpreted pages require a verified registry. When
+archive version order is unresolved, an interpreted read can return HTTP 422
+with `archive_version_order_unresolved`. Request evidence explicitly to inspect
+the variants. The service reports observed revisions and supports no as-of
+selection on these routes. For a standard complete v1 chain use the command below.
 
 ## REST options chain
 
@@ -293,9 +376,8 @@ already authorized SSH command channel and history container. The bridge has no
 forwarding, proxy, redirect, retry, shell-command configuration or write endpoint.
 It runs fixed HTTP bridge code inside the pinned container. It calls the shared
 OpenBB HTTP helper with a restricted session adapter; the remote loopback HTTP
-request cannot inherit proxy settings. The existing `dq_quant_data_api_key` is
-injected from OpenBB credentials in memory and sent via stdin, never argv or the
-connection file. Configuration must be trusted local operator input. Pin and
+request cannot inherit proxy settings. The bridge reads the v2 Bearer token or legacy API key from OpenBB credentials
+and passes it to the pinned container via stdin. Configuration must be trusted local operator input. Pin and
 verify the running container/image, read-only mounts and release registry before
 installing that configuration. Changing/replacing a container requires an explicit
 configuration update; failure does not select another container or old service.

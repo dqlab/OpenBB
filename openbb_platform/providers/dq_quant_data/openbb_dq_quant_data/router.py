@@ -11,11 +11,21 @@ from openbb_core.app.model.command_context import CommandContext
 from openbb_core.app.model.obbject import OBBject
 from openbb_core.app.router import Router
 
+from openbb_dq_quant_data.chains import ChainEvidencePage, ChainPage
 from openbb_dq_quant_data.client import DQAPIClient
 from openbb_dq_quant_data.history_router import router as history_router
-from openbb_dq_quant_data.native import NativeAPIClient, NativeQueryError
+from openbb_dq_quant_data.native import (
+    ArchiveVersionOrderUnresolved,
+    NativeAPIClient,
+    NativeQueryError,
+)
 
-router = Router(description="DQ canonical fundamentals, quality and lineage.")
+router = Router(
+    description="DQ canonical data, native dataset discovery and historical reads."
+)
+chains_router = Router(
+    description="Fixed-registry option-chain pages and archive evidence."
+)
 
 
 class _NativeQueryAPIRoute(APIRoute):
@@ -31,7 +41,13 @@ class _NativeQueryAPIRoute(APIRoute):
                 headers = {"Retry-After": exc.retry_after} if exc.retry_after else None
                 return JSONResponse(
                     status_code=exc.status_code,
-                    content={"detail": str(exc)},
+                    content={
+                        "detail": (
+                            exc.detail
+                            if isinstance(exc, ArchiveVersionOrderUnresolved)
+                            else str(exc)
+                        )
+                    },
                     headers=headers,
                 )
 
@@ -51,6 +67,64 @@ def native_query(cc: CommandContext, request: dict[str, Any]) -> OBBject[list[di
     return OBBject(results=result["data"], extra=result["meta"])
 
 
+@router.command(route_class_override=_NativeQueryAPIRoute)
+def datasets(cc: CommandContext) -> OBBject[list[dict]]:
+    """List native datasets visible to the configured reader's query grant."""
+    result = NativeAPIClient(cc.user_settings.credentials.model_dump()).datasets()
+    return OBBject(results=result["data"])
+
+
+@router.command(route_class_override=_NativeQueryAPIRoute)
+def capabilities(cc: CommandContext, dataset_id: str) -> OBBject[dict]:
+    """Read the declared native dataset capabilities, tier and completeness policy."""
+    return OBBject(
+        results=NativeAPIClient(cc.user_settings.credentials.model_dump()).capabilities(
+            dataset_id
+        )
+    )
+
+
+@router.command(route_class_override=_NativeQueryAPIRoute)
+def status(cc: CommandContext, dataset_id: str) -> OBBject[dict]:
+    """Read native batch counts, observation clocks and serving authority for a dataset."""
+    return OBBject(
+        results=NativeAPIClient(cc.user_settings.credentials.model_dump()).status(
+            dataset_id
+        )
+    )
+
+
+@chains_router.command(methods=["POST"], route_class_override=_NativeQueryAPIRoute)
+def pages(cc: CommandContext, request: ChainPage) -> OBBject[dict]:
+    """Read one fixed capture page using the server's verified archive-version selection."""
+    return OBBject(
+        results=NativeAPIClient(cc.user_settings.credentials.model_dump()).chain_page(
+            request
+        )
+    )
+
+
+@chains_router.command(methods=["POST"], route_class_override=_NativeQueryAPIRoute)
+def source_pages(cc: CommandContext, request: ChainPage) -> OBBject[dict]:
+    """Read stored source rows and their version evidence for one fixed capture."""
+    return OBBject(
+        results=NativeAPIClient(cc.user_settings.credentials.model_dump()).chain_page(
+            request, stored_source=True
+        )
+    )
+
+
+@chains_router.command(methods=["POST"], route_class_override=_NativeQueryAPIRoute)
+def evidence_pages(cc: CommandContext, request: ChainEvidencePage) -> OBBject[dict]:
+    """Read one page of original archive variants and proofs for an observation UID."""
+    return OBBject(
+        results=NativeAPIClient(
+            cc.user_settings.credentials.model_dump()
+        ).evidence_page(request)
+    )
+
+
+router.include_router(chains_router, prefix="/chains")
 router.include_router(history_router, prefix="/history")
 
 
