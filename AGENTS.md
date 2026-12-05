@@ -43,6 +43,10 @@ router models, or installed extension interfaces change, follow the existing
 skill's installation and `openbb-build` guidance, then check the exposed command.
 Keep offline tests separate from credentialed integration checks.
 
+For all OpenBB development, as soon as the affected tests pass, commit the
+task's changes and push the commit to the current branch's intended remote
+without waiting for a separate request. Verify the pushed commit on the remote.
+
 Inspect the current branch and remotes before release work; do not assume a
 particular upstream, fork, tag, or publication destination. Existing release
 branches and uncommitted edits may be in active use. Generate artifacts locally
